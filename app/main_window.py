@@ -1,6 +1,7 @@
 """Hoofdvenster van Interieur Render."""
 from __future__ import annotations
 
+import dataclasses
 import shutil
 import time
 from pathlib import Path
@@ -219,6 +220,14 @@ class MainWindow(QMainWindow):
         ml.addLayout(top)
         self.view = ImageView()
         ml.addWidget(self.view, 1)
+        self.refine = QLineEdit()
+        self.refine.setPlaceholderText("Pas deze render aan, bijv. 'maak de stoelen rood en de muren warm wit'  (Enter)")
+        self.btn_refine = QPushButton("Pas aan \u21bb")
+        self.btn_refine.setToolTip("Maakt een nieuwe render op basis van de getoonde render, met alleen deze wijziging.")
+        rrow = QHBoxLayout()
+        rrow.addWidget(self.refine, 1)
+        rrow.addWidget(self.btn_refine)
+        ml.addLayout(rrow)
         self.note = QLineEdit()
         self.note.setPlaceholderText("Notitie bij deze render (bijv. 'favoriet, eiken vloer')")
         ml.addWidget(self.note)
@@ -266,6 +275,8 @@ class MainWindow(QMainWindow):
             "of bij een vertakking: 'maak de bank donkerblauw fluweel'")
         self.prompt.setFixedHeight(90)
         mt.addWidget(self.prompt)
+        self.branch_refs = QCheckBox("Bij aanpassen van een render ook huisfoto's/moodboard meesturen (trager)")
+        mt.addWidget(self.branch_refs)
         self.auto_enhance = QCheckBox("Automatisch verbeteren met Qwen (vertaalt en vult aan)")
         mt.addWidget(self.auto_enhance)
         mt.addWidget(QLabel("Verbeterde prompt (aanpasbaar):"))
@@ -343,12 +354,14 @@ class MainWindow(QMainWindow):
         self.t_house = QPlainTextEdit()
         self.t_mood = QPlainTextEdit()
         self.t_enh = QPlainTextEdit()
+        self.t_enh_edit = QPlainTextEdit()
         for lbl, w, h in (
                 ("Context (rendering uit SketchUp). {references} en {prompt} worden ingevuld:", self.t_context, 150),
                 ("Context bij vertakking vanaf een render:", self.t_branch, 120),
                 ("Rol van huisfoto's:", self.t_house, 55),
                 ("Rol van moodboard:", self.t_mood, 55),
-                ("Qwen-instructie:", self.t_enh, 150)):
+                ("Qwen-instructie:", self.t_enh, 150),
+                ("Qwen-instructie bij aanpassen van een render:", self.t_enh_edit, 120)):
             tl.addWidget(QLabel(lbl))
             w.setMinimumHeight(h)
             tl.addWidget(w)
@@ -392,6 +405,8 @@ class MainWindow(QMainWindow):
         self.t_house.setPlainText(s.role_house)
         self.t_mood.setPlainText(s.role_mood)
         self.t_enh.setPlainText(s.enhancer_system)
+        self.t_enh_edit.setPlainText(s.enhancer_edit_system)
+        self.branch_refs.setChecked(s.branch_with_refs)
 
     def _ui_into_settings(self):
         s = self.settings
@@ -413,6 +428,8 @@ class MainWindow(QMainWindow):
         s.role_house = self.t_house.toPlainText()
         s.role_mood = self.t_mood.toPlainText()
         s.enhancer_system = self.t_enh.toPlainText()
+        s.enhancer_edit_system = self.t_enh_edit.toPlainText()
+        s.branch_with_refs = self.branch_refs.isChecked()
 
     def _restore_geometry(self):
         if self.settings.window_geometry:
@@ -426,6 +443,9 @@ class MainWindow(QMainWindow):
         self.btn_rename_project.clicked.connect(self.rename_project)
         self.tree.currentItemChanged.connect(lambda cur, _p: self._show_node(self._node_of(cur)))
         self.btn_branch.clicked.connect(self.branch_from_current)
+        self.refine.returnPressed.connect(self.refine_current)
+        self.btn_refine.clicked.connect(self.refine_current)
+        self.branch_refs.toggled.connect(lambda _c: self._update_final_preview())
         self.btn_base_reset.clicked.connect(self.reset_base)
         self.btn_restore.clicked.connect(self.restore_settings)
         self.btn_delete.clicked.connect(self.delete_current)
@@ -578,6 +598,8 @@ class MainWindow(QMainWindow):
         self.note.setText(n.note if n else "")
         self.note.blockSignals(False)
         self.note.setEnabled(has)
+        self.refine.setEnabled(has)
+        self.btn_refine.setEnabled(has)
         self._refresh_view()
 
     def _refresh_view(self):
@@ -650,6 +672,21 @@ class MainWindow(QMainWindow):
         self._update_base_label()
         self.prompt.setFocus()
 
+    def refine_current(self):
+        """Eén stap: de getoonde render als basis nemen en de aanpassing als prompt gebruiken."""
+        n, text = self._current, self.refine.text().strip()
+        if not n or not text or self.generator.is_running() or self.enhancer.is_busy():
+            return
+        if not self.sketch_list.names:
+            QMessageBox.information(self, "SketchUp-beeld nodig", "Kies eerst een SketchUp-beeld.")
+            return
+        self.project.base_id = n.id
+        self.project.save()
+        self._update_base_label()
+        self.prompt.setPlainText(text)
+        self.refine.clear()
+        self.generate()
+
     def reset_base(self):
         if self.project:
             self.project.base_id = ""
@@ -703,11 +740,18 @@ class MainWindow(QMainWindow):
             return self.improved.toPlainText().strip()
         return raw or "Choose tasteful, realistic materials and furnishings that fit the room."
 
+    def _active_refs(self) -> tuple[list[str], list[str]]:
+        """Huisfoto's en moodboard die echt meegestuurd worden (bij een vertakking standaard niet)."""
+        if self._base_node() is not None and not self.branch_refs.isChecked():
+            return [], []
+        return list(self.house_list.names), list(self.mood_list.names)
+
     def _reference_text(self, base_is_render: bool) -> str:
         """Beschrijft de rol van elke referentie, met de juiste beeldnummers."""
         idx = 3 if base_is_render else 2
         parts = []
-        for names, role in ((self.house_list.names, self.t_house), (self.mood_list.names, self.t_mood)):
+        houses, moods = self._active_refs()
+        for names, role in ((houses, self.t_house), (moods, self.t_mood)):
             if not names:
                 continue
             a, b = idx, idx + len(names) - 1
@@ -736,7 +780,10 @@ class MainWindow(QMainWindow):
         self._after_enhance = then_generate
         self.btn_enhance.setEnabled(False)
         self.btn_generate.setEnabled(False)
-        self.enhancer.enhance(self.settings, raw)
+        s = self.settings
+        if self._base_node() is not None:
+            s = dataclasses.replace(s, enhancer_system=s.enhancer_edit_system)
+        self.enhancer.enhance(s, raw)
 
     def _on_enhanced(self, text: str, for_prompt: str):
         self.improved.setPlainText(text)
@@ -761,13 +808,14 @@ class MainWindow(QMainWindow):
             self._start_generation()
 
     def reset_texts(self):
-        from .config import (DEFAULT_BRANCH_CONTEXT, DEFAULT_CONTEXT, DEFAULT_ENHANCER, DEFAULT_ROLE_HOUSE,
+        from .config import (DEFAULT_BRANCH_CONTEXT, DEFAULT_CONTEXT, DEFAULT_ENHANCER, DEFAULT_ENHANCER_EDIT, DEFAULT_ROLE_HOUSE,
                              DEFAULT_ROLE_MOOD)
         self.t_context.setPlainText(DEFAULT_CONTEXT)
         self.t_branch.setPlainText(DEFAULT_BRANCH_CONTEXT)
         self.t_house.setPlainText(DEFAULT_ROLE_HOUSE)
         self.t_mood.setPlainText(DEFAULT_ROLE_MOOD)
         self.t_enh.setPlainText(DEFAULT_ENHANCER)
+        self.t_enh_edit.setPlainText(DEFAULT_ENHANCER_EDIT)
 
     # ------------------------------------------------------------- renderen
     def generate(self):
@@ -804,8 +852,9 @@ class MainWindow(QMainWindow):
             if base:
                 order.append((base.image_path, "base"))
             order.append((p.input_path(sketch_name), "sketch"))
-            order += [(p.input_path(n), "house") for n in self.house_list.names]
-            order += [(p.input_path(n), "mood") for n in self.mood_list.names]
+            houses, moods = self._active_refs()
+            order += [(p.input_path(n), "house") for n in houses]
+            order += [(p.input_path(n), "mood") for n in moods]
             refs, first_size = [], None
             for i, (src, _role) in enumerate(order):
                 dest = tmp / f"ref{i + 1}.png"
@@ -820,7 +869,7 @@ class MainWindow(QMainWindow):
                 parent_id=base.id if base else "", prompt=self.prompt.toPlainText().strip(),
                 improved_prompt=self.improved.toPlainText().strip() if self._improved_valid() else "",
                 full_prompt=self._full_prompt(), width=w, height=h, steps=s.steps,
-                sketch=sketch_name, houses=list(self.house_list.names), moods=list(self.mood_list.names))
+                sketch=sketch_name, houses=list(houses), moods=list(moods))
             self._pending_node = node
             node.dir.mkdir(parents=True, exist_ok=True)
             job = self.generator.start(s, node.full_prompt, refs, (w, h), node.image_path, seed)

@@ -8,11 +8,12 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QProcess, Qt, Signal
+from PySide6.QtCore import QObject, QProcess, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter
 
 from .config import Settings, find_sd_exe, model_path
 
+STALL_SECONDS = 240  # geen enkele output zo lang: waarschijnlijk te groot voor het videogeheugen
 PROGRESS_RE = re.compile(r"\|\s*(\d+)/(\d+)\s*-")
 
 
@@ -84,6 +85,15 @@ class Generator(QObject):
         self._buf = ""
         self._tail: list[str] = []
         self._cancelled = False
+        self._stalled = False
+        self._last_output = 0.0
+        self._watchdog = QTimer(self, interval=5000)
+        self._watchdog.timeout.connect(self._check_stall)
+
+    def _check_stall(self) -> None:
+        if self.is_running() and time.time() - self._last_output > STALL_SECONDS:
+            self._stalled = True
+            self.proc.kill()
 
     def is_running(self) -> bool:
         return self.proc is not None and self.proc.state() != QProcess.NotRunning
@@ -127,7 +137,9 @@ class Generator(QObject):
         prompt_file.write_text(prompt, encoding="utf-8")
 
         self.job = job
-        self._buf, self._tail, self._cancelled = "", [], False
+        self._buf, self._tail, self._cancelled, self._stalled = "", [], False, False
+        self._last_output = time.time()
+        self._watchdog.start()
         self.proc = QProcess(self)
         self.proc.setProgram(str(exe))
         self.proc.setArguments(self.build_args(s, job, prompt_file))
@@ -148,6 +160,7 @@ class Generator(QObject):
             self.proc.kill()
 
     def _on_output(self) -> None:
+        self._last_output = time.time()
         self._buf += bytes(self.proc.readAllStandardOutput()).decode("utf-8", errors="replace")
         parts = re.split(r"[\r\n]", self._buf)
         self._buf = parts.pop()
@@ -188,9 +201,15 @@ class Generator(QObject):
         if self._buf:
             self._handle_line(self._buf)
             self._buf = ""
+        self._watchdog.stop()
         job, self.proc = self.job, None
         job.output.with_suffix(".prompt.txt").unlink(missing_ok=True)
-        if self._cancelled:
+        if self._stalled:
+            self.failed.emit(
+                f"De render reageerde {STALL_SECONDS // 60} minuten niet meer en is gestopt. Meestal is de "
+                "taak te groot voor het videogeheugen. Verklein 'Lange zijde render' en/of 'Max. grootte "
+                "invoerbeelden' (Instellingen), of gebruik minder invoerbeelden.")
+        elif self._cancelled:
             self.failed.emit("Geannuleerd.")
         elif code == 0 and job.output.exists():
             self.finished.emit(job)

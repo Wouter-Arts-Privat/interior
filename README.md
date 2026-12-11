@@ -19,6 +19,14 @@ Windows: `setup.bat` (eenmalig), daarna `start.bat`. Mac: `./setup.sh`, daarna `
    Engelse beschrijving (uit te zetten, en aanpasbaar).
 4. **Render** (Ctrl+Enter). Met Aantal > 1 krijg je meerdere varianten.
 
+## Een render aanpassen (itereren)
+Onder het beeld staat een regel **Pas aan**. Typ wat er anders moet, bijv. "maak de stoelen
+rood en de muren warm wit", en druk op Enter. De getoonde render wordt het uitgangspunt en
+alleen die wijziging wordt doorgevoerd; het resultaat komt als nieuwe vertakking in de
+historie. Zo kun je stap voor stap verder werken, of vanaf een eerdere render een andere kant op.
+Huisfoto's en moodboard worden bij aanpassen standaard niet meegestuurd (sneller, de render
+bevat ze al); je kunt dat aanzetten op het tabblad Invoer.
+
 ## Historie en vertakken
 Links staat de boom van alle renders. Selecteer er een en kies **Vertakken vanaf deze**: de
 volgende render gebruikt die render als uitgangspunt (met het SketchUp-beeld erbij voor de
@@ -28,7 +36,12 @@ Vertakkingen staan ingesprongen onder hun bron. **Terug naar SketchUp** begint w
 Bij elke render kun je een notitie zetten. Alles staat in `projects/<kamer>/`.
 
 ## Tips
-- Elk extra invoerbeeld maakt het renderen trager (bij 4 beelden ~15x). Verklein zo nodig
-  "Max. grootte invoerbeelden" in Instellingen, of gebruik minder foto's.
+- **Formaat:** de standaard is 768 px lange zijde met invoerbeelden van 512 px (ca. 15 s op een
+  RX 6800 XT). Op die kaart loopt een grotere render vast (het geheugen voor de aandacht-berekening
+  past niet meer). De app stopt een render die 4 minuten niets meer meldt en zegt wat je kunt verkleinen.
+  Op een Mac (unified memory) of een kaart met meer geheugen kun je in Instellingen hogere waarden proberen.
+- Elk extra invoerbeeld maakt het renderen trager. Gebruik bij aanpassen liever geen huisfoto's/moodboard.
+- Benoem bij **Pas aan** het object zo precies mogelijk ("de fauteuils op de achtergrond"), anders
+  kan het model meer veranderen dan bedoeld.
 - Geheugenfout? Verklein de lange zijde, zet VAE tiling of offload aan.
 - Wil je meer afstand van een moodboard of meer vrijheid? Pas het tabblad **Teksten** aan.

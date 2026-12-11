@@ -65,6 +65,26 @@ Image 1 is the current render of the room. Keep its composition, camera angle an
 {references}
 Requested changes: {prompt}"""
 
+DEFAULT_ENHANCER_EDIT = """\
+You write instructions for an image model that edits an existing photorealistic \
+interior render.
+The user gives a short change request, often in Dutch (for example "maak de stoelen \
+rood" or "andere vloer: donker eiken visgraat"). Turn it into one precise ENGLISH edit \
+instruction.
+
+Rules:
+- Describe ONLY the requested change, with exact materials and colors, and name the \
+object or surface it applies to (walls, chairs, sofa, floor, curtains, ...).
+- Add that everything else stays exactly the same.
+- Do not add extra changes, decor or ideas the user did not ask for.
+- 1 to 3 sentences, at most 60 words.
+- Answer with ONLY the instruction: no title, no quotes, no explanation.
+
+Example
+Input: stoelen donkergroen en muren warm wit
+Output: Change the dining chairs to dark green upholstery and paint the walls warm white. \
+Keep everything else in the room exactly the same."""
+
 DEFAULT_ENHANCER = """\
 You write instructions for an image model that turns a SketchUp interior view into a \
 photorealistic render.
@@ -109,8 +129,8 @@ class Settings:
     diffusion_model: str = "flux-2-klein-4b-Q8_0.gguf"
     llm_model: str = "Qwen3-4B-Q8_0.gguf"
     vae_model: str = "flux2-vae.safetensors"
-    long_side: int = 1280         # lange zijde van de render (px), verhouding volgt het basisbeeld
-    ref_max: int = 768            # referentiebeelden worden hiernaartoe verkleind (VRAM/snelheid)
+    long_side: int = 768          # lange zijde van de render (px), verhouding volgt het basisbeeld
+    ref_max: int = 512            # referentiebeelden worden hiernaartoe verkleind (VRAM/snelheid)
     steps: int = 4
     cfg_scale: float = 1.0
     seed: int = -1  # -1 = willekeurig
@@ -121,6 +141,8 @@ class Settings:
     extra_args: str = ""
     # prompt-verbeteraar (Qwen via llama.cpp)
     enhancer_system: str = DEFAULT_ENHANCER
+    enhancer_edit_system: str = DEFAULT_ENHANCER_EDIT
+    branch_with_refs: bool = False  # huisfoto's/moodboard ook meesturen bij aanpassen van een render
     enhancer_model: str = "Qwen3-4B-Q8_0.gguf"
     enhancer_temperature: float = 0.6
     auto_enhance: bool = True
