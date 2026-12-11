@@ -1,0 +1,9 @@
+.venv/
+bin/
+models/
+history/
+settings.json
+setup_log.txt
+__pycache__/
+*.part
+projects/
