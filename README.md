@@ -17,7 +17,11 @@ Windows: `setup.bat` (eenmalig), daarna `start.bat`. Mac: `./setup.sh`, daarna `
    scherpe PNG van de gewenste camerahoek zonder schaduw-/lijnen-overdaad.
 3. **Prompt**: beschrijf wat je wilt, Nederlands mag. Qwen schrijft het om naar een goede
    Engelse beschrijving (uit te zetten, en aanpasbaar).
-4. **Render** (Ctrl+Enter). Met Aantal > 1 krijg je meerdere varianten.
+4. **Vaste kenmerken van deze kamer**: beschrijf kort wat het model niet goed uit de tekening
+   haalt (gebogen glaswand, stijlen, kolommen, hoe de gordijnen hangen). Dit gaat bij elke render
+   van die kamer mee. Zonder deze beschrijving verdwijnen zulke details vaak of hangen gordijnen
+   midden voor het raam. Engels werkt iets betrouwbaarder dan Nederlands. Beschrijf alleen wat er echt is: woorden als "gebogen" worden overgenomen.
+5. **Render** (Ctrl+Enter). Met Aantal > 1 krijg je meerdere varianten.
 
 ## Een render aanpassen (itereren)
 Onder het beeld staat een regel **Pas aan**. Typ wat er anders moet, bijv. "maak de stoelen

@@ -50,6 +50,7 @@ class Node:
     created: str = ""
     duration_s: float = 0.0
     note: str = ""
+    room: str = ""                 # vaste kenmerken van de kamer die meegestuurd zijn
     _project: str = field(default="", repr=False)
 
     @property
@@ -82,6 +83,7 @@ class Project:
         self.sketch = ""
         self.houses: list[str] = []
         self.moods: list[str] = []
+        self.room = ""      # vaste kenmerken (ramen, kolommen, gordijnen), gaat bij elke render mee
         self.prompt = ""
         self.improved = ""
         self.improved_for = ""
@@ -95,13 +97,13 @@ class Project:
                 d = json.loads(self.state_file.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 return
-            for k in ("sketch", "houses", "moods", "prompt", "improved", "improved_for", "base_id"):
+            for k in ("sketch", "houses", "moods", "room", "prompt", "improved", "improved_for", "base_id"):
                 if k in d:
                     setattr(self, k, d[k])
 
     def save(self) -> None:
         d = {k: getattr(self, k) for k in
-             ("sketch", "houses", "moods", "prompt", "improved", "improved_for", "base_id")}
+             ("sketch", "houses", "moods", "room", "prompt", "improved", "improved_for", "base_id")}
         self.state_file.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8")
 
     # --- invoerbeelden ---

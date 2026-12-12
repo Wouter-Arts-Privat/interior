@@ -5,7 +5,9 @@ zustermap ../kleurplaat, zodat de ~9 GB aan modellen niet dubbel op schijf staan
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import sys
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
@@ -48,20 +50,16 @@ def model_path(name: str) -> Path:
 
 
 DEFAULT_CONTEXT = """\
-Photorealistic interior photograph, professional architectural photography, natural \
-soft daylight, realistic materials, textures, reflections and shadows, sharp focus, \
-true-to-life colors.
-
-Image 1 is a SketchUp 3D view of a room. Keep its geometry exactly as it is: the same \
-camera angle, perspective, room proportions, walls, windows, doors, built-in elements \
-and furniture positions. Do not add, remove or move any object. Replace the flat \
-SketchUp surfaces by realistic materials and textures.
+Turn the SketchUp drawing in image 1 into a photograph of exactly that room, as if it was built. Trace image 1: every edge, wall, ceiling line, window frame, column and piece of furniture stays at the same place in the picture, with the same shape, size and count. Openings keep the outline and dividing lines that are drawn, no more and no fewer.
+{room}
+Only materials, colors and light change. Photorealistic interior photography, soft natural daylight, realistic textures and shadows. The photograph is clean, without drawing lines, text or logos.
 {references}
-Requested design: {prompt}"""
+Materials and style: {prompt}"""
 
-DEFAULT_BRANCH_CONTEXT = """Photorealistic interior photograph, professional architectural photography, natural soft daylight, realistic materials, textures, reflections and shadows, sharp focus.
-
-Image 1 is the current render of the room. Keep its composition, camera angle and everything that is not mentioned in the requested changes exactly as it is. Image 2 is the original SketchUp view of the same room: use it as the reference for the geometry (walls, windows, doors, proportions, furniture positions) and never deviate from it.
+DEFAULT_BRANCH_CONTEXT = """\
+Image 1 is the current render of the room. Keep its composition, camera angle and everything that is not mentioned in the requested changes exactly as it is. Image 2 is the original SketchUp view of the same room: use it as the reference for the geometry (walls, windows, window divisions, doors, proportions, furniture positions).
+{room}
+Photorealistic interior photography, realistic textures and shadows.
 {references}
 Requested changes: {prompt}"""
 
@@ -97,8 +95,12 @@ Rules:
 - Name the surface each material belongs to (floor, walls, ceiling, cabinets, \
 countertop, sofa, curtains, etc.).
 - Never change the room layout or add structural changes unless the user asks for it.
+- Do not describe the shape, size or position of windows, walls or furniture: the drawing \
+already fixes those.
+- Mention curtains or blinds only if the user asks for them, and then as "curtains fully \
+open, stacked at the far left and right sides of the window".
 - Add a few fitting finishing touches only if the user is vague (lighting mood, \
-textiles, decor), in the same style.
+cushions, rugs, small decor), in the same style.
 - 2 to 4 sentences, at most 90 words.
 - Answer with ONLY the description: no title, no quotes, no explanation.
 
@@ -106,18 +108,26 @@ Example
 Input: scandinavisch, licht eiken vloer, groene keuken
 Output: Scandinavian interior with a light oak plank floor, smooth white matte walls and \
 a white ceiling. The kitchen cabinets are matte sage green with slim brass handles and \
-a white quartz countertop. Soft warm daylight, linen curtains and a few simple wooden \
-and ceramic decor pieces."""
+a white quartz countertop. Soft warm daylight and a few simple wooden and ceramic decor \
+pieces."""
 
 DEFAULT_ROLE_HOUSE = (
-    "The next image(s) are real photos of the actual house. Use them for the real "
-    "surroundings: existing materials, window views, daylight direction and overall "
-    "atmosphere. Do not copy their layout over the SketchUp geometry."
+    "This photo only shows the garden view, daylight and material quality of the real house. "
+    "Its windows, furniture and layout are not used."
 )
 DEFAULT_ROLE_MOOD = (
     "The last image(s) form a moodboard. Take over only their style, colors, materials "
     "and mood. Do not copy their composition or objects literally."
 )
+
+
+# Vingerafdrukken van eerdere standaardteksten: opgeslagen kopieën daarvan worden vervangen.
+OLD_DEFAULTS = {
+    "context_prompt": ("1f8c4f44687b4ae4",),
+    "branch_context": ("de55ad2d8ec9b0ff",),
+    "role_house": ("087860013e49dac0",),
+    "enhancer_system": ("8661a3460c5a07d0",),
+}
 
 
 @dataclass
@@ -164,6 +174,11 @@ class Settings:
                         setattr(s, k, v)
             except (json.JSONDecodeError, OSError):
                 pass
+        defaults = cls()
+        for name, hashes in OLD_DEFAULTS.items():
+            digest = hashlib.sha1(getattr(s, name).strip().encode("utf-8")).hexdigest()[:16]
+            if digest in hashes:
+                setattr(s, name, getattr(defaults, name))
         return s
 
     def save(self) -> None:
@@ -191,8 +206,12 @@ def find_llama_exe() -> Path | None:
     return _find_exe(llama_dir(), ("llama-server",))
 
 
-def build_prompt(context: str, user_prompt: str, references: str) -> str:
+def build_prompt(context: str, user_prompt: str, references: str, room: str = "") -> str:
     text = context if "{prompt}" in context else context.rstrip() + "\n\nRequested design: {prompt}"
-    if "{references}" not in text:
-        text = text.replace("{prompt}", "{references}\n{prompt}", 1)
-    return text.replace("{references}", references).replace("{prompt}", user_prompt.strip())
+    for tag in ("{room}", "{references}"):
+        if tag not in text:
+            text = text.replace("{prompt}", tag + "\n{prompt}", 1)
+    room = f"This room: {room.strip()}" if room.strip() else ""
+    text = text.replace("{room}", room).replace("{references}", references)
+    text = re.sub(r"\n{2,}", "\n", text)  # lege regels van niet-ingevulde onderdelen weg
+    return text.replace("{prompt}", user_prompt.strip())

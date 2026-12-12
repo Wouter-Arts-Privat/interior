@@ -9,7 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QSize, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon, QImage, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QScrollArea,
     QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
     QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QSplitter, QTabWidget, QTextEdit,
     QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
@@ -259,6 +259,14 @@ class MainWindow(QMainWindow):
         mt.addWidget(input_group("3. Moodboard / stijl (optioneel)", self.mood_list,
                                  "Stijl, kleuren, sfeer"))
 
+        mt.addWidget(QLabel("Vaste kenmerken van deze kamer (gaat bij elke render mee):"))
+        self.room = QPlainTextEdit()
+        self.room.setPlaceholderText(
+            "Wat het model niet goed uit de tekening haalt, liefst in het Engels, bijv. 'The window wall is a curved "
+            "glass facade with thin vertical mullions. Curtains hang open at the far left and right ends.'")
+        self.room.setFixedHeight(70)
+        mt.addWidget(self.room)
+
         self.base_label = QLabel()
         self.base_label.setWordWrap(True)
         self.btn_base_reset = QToolButton()
@@ -314,7 +322,11 @@ class MainWindow(QMainWindow):
         mt.addWidget(self.progress)
         mt.addWidget(self.status)
         mt.addStretch(1)
-        tabs.addTab(main_tab, "Invoer")
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(main_tab)
+        tabs.addTab(scroll, "Invoer")
 
         # tab: instellingen
         st = QWidget()
@@ -356,7 +368,7 @@ class MainWindow(QMainWindow):
         self.t_enh = QPlainTextEdit()
         self.t_enh_edit = QPlainTextEdit()
         for lbl, w, h in (
-                ("Context (rendering uit SketchUp). {references} en {prompt} worden ingevuld:", self.t_context, 150),
+                ("Context (rendering uit SketchUp). {room}, {references} en {prompt} worden ingevuld:", self.t_context, 150),
                 ("Context bij vertakking vanaf een render:", self.t_branch, 120),
                 ("Rol van huisfoto's:", self.t_house, 55),
                 ("Rol van moodboard:", self.t_mood, 55),
@@ -463,6 +475,7 @@ class MainWindow(QMainWindow):
         for lst in (self.sketch_list, self.house_list, self.mood_list):
             lst.on_change = self._inputs_changed
         self.prompt.textChanged.connect(self._prompt_changed)
+        self.room.textChanged.connect(self._update_final_preview)
         for w in (self.improved, self.t_context, self.t_branch, self.t_house, self.t_mood):
             w.textChanged.connect(self._update_final_preview)
         self.generator.progress.connect(self._on_progress)
@@ -509,6 +522,9 @@ class MainWindow(QMainWindow):
         self.prompt.setPlainText(p.prompt)
         self.prompt.blockSignals(False)
         self.improved.setPlainText(p.improved)
+        self.room.blockSignals(True)
+        self.room.setPlainText(p.room)
+        self.room.blockSignals(False)
         self.reload_tree()
         self._update_base_label()
         self._update_final_preview()
@@ -548,6 +564,7 @@ class MainWindow(QMainWindow):
         p.moods = list(self.mood_list.names)
         p.prompt = self.prompt.toPlainText()
         p.improved = self.improved.toPlainText()
+        p.room = self.room.toPlainText()
         p.save()
 
     # ----------------------------------------------------------- historie
@@ -718,6 +735,7 @@ class MainWindow(QMainWindow):
         self.mood_list.set_names(n.moods)
         self.prompt.setPlainText(n.prompt)
         self.improved.setPlainText(n.improved_prompt)
+        self.room.setPlainText(n.room)
         self.seed.setValue(n.seed)
         self._save_project_state()
 
@@ -763,7 +781,7 @@ class MainWindow(QMainWindow):
     def _full_prompt(self) -> str:
         base_render = self._base_node() is not None
         ctx = (self.t_branch if base_render else self.t_context).toPlainText()
-        return build_prompt(ctx, self._subject(), self._reference_text(base_render))
+        return build_prompt(ctx, self._subject(), self._reference_text(base_render), self.room.toPlainText())
 
     def _update_final_preview(self):
         if hasattr(self, "final_preview") and self.project:
@@ -869,7 +887,7 @@ class MainWindow(QMainWindow):
                 parent_id=base.id if base else "", prompt=self.prompt.toPlainText().strip(),
                 improved_prompt=self.improved.toPlainText().strip() if self._improved_valid() else "",
                 full_prompt=self._full_prompt(), width=w, height=h, steps=s.steps,
-                sketch=sketch_name, houses=list(houses), moods=list(moods))
+                room=self.room.toPlainText().strip(), sketch=sketch_name, houses=list(houses), moods=list(moods))
             self._pending_node = node
             node.dir.mkdir(parents=True, exist_ok=True)
             job = self.generator.start(s, node.full_prompt, refs, (w, h), node.image_path, seed)
